@@ -38,15 +38,18 @@ usage = f"""文件比较 {__version__}
 examples/old 与 examples/new 是示例目录，可先导入体验。
 建议每批约 20 组、单个文件约 100 KB。工具比较文本，不解析语言语义。
 窗口保存打开时的配对与结果，外部修改文件后请重新比较。
+
+项目源码采用 MIT License，见 LICENSE；第三方组件许可见 THIRD_PARTY_NOTICES.md。
 """
 with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as package:
     package.write(exe, "FileCompare/FileCompare.exe")
     package.writestr("FileCompare/使用说明.txt", usage.encode("utf-8-sig"))
+    package.write(ROOT / "LICENSE", "FileCompare/LICENSE")
     package.write(ROOT / "THIRD_PARTY_NOTICES.md", "FileCompare/THIRD_PARTY_NOTICES.md")
     for file in sorted((ROOT / "examples").rglob("*")):
         if file.is_file() and "__pycache__" not in file.parts:
             package.write(file, "FileCompare/" + file.relative_to(ROOT).as_posix())
 with zipfile.ZipFile(archive) as package:
     assert package.testzip() is None
-(folder / "SHA256.txt").write_text(f"{sha256(exe.read_bytes()).hexdigest()}  FileCompare.exe\n{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii")
+(folder / "SHA256.txt").write_text(f"{sha256(exe.read_bytes()).hexdigest()}  {exe.name}\n{sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="ascii")
 print(f"Portable package: {archive.name} ({archive.stat().st_size / 1024**2:.1f} MB)")

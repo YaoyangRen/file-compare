@@ -1,5 +1,7 @@
 # Third-party components
 
+Original application source code is licensed under the MIT License; see LICENSE. The components listed below retain their respective upstream licenses.
+
 This application uses Python, PySide6-Essentials (Qt for Python), Shiboken6, and Qt 6. Distribution builds are created with PyInstaller.
 
 - Python: Python Software Foundation License. https://docs.python.org/3/license.html

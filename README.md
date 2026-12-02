@@ -2,9 +2,13 @@
 
 Windows 本地桌面工具，用于批量比较 TXT、代码和其他纯文本文件。建议每批约 20 组、单个文件约 100 KB；所有正文均以只读方式展示。
 
+[下载最新 Windows 版本](https://github.com/YaoyangRen/file-compare/releases/latest) · [MIT 许可证](LICENSE)
+
 ## 启动
 
-直接双击 `dist/FileCompare-1.2.0.exe`，不需要安装 Python。也可以双击项目根目录的 `start.bat`。便携包解压后运行包内的 `FileCompare.exe`。
+从 Releases 下载便携包 `FileCompare-1.2.1.zip`，解压后运行包内的 `FileCompare.exe`，不需要安装 Python。也可以下载单独的 `FileCompare-1.2.1.exe` 直接运行。
+
+本地开发目录中可双击 `dist/FileCompare-1.2.1.exe` 或项目根目录的 `start.bat`。
 
 源码运行：
 
@@ -89,11 +93,15 @@ Windows 本地桌面工具，用于批量比较 TXT、代码和其他纯文本�
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-产物为 `dist/FileCompare-1.2.0.exe`。使用 PySide6 / Qt，相关许可说明见 `THIRD_PARTY_NOTICES.md`。
+产物为 `dist/FileCompare-1.2.1.exe`。执行 `python tools/package_release.py` 可生成带有许可证、使用说明和示例的便携包；开发环境中使用 `.venv` 下的 Python 执行。
+
+## 许可证
+
+项目原创源码使用 [MIT License](LICENSE)，版权所有 © 2026 Yaoyang Ren。依赖和打包组件遵循各自的许可证，详见 [第三方组件许可说明](THIRD_PARTY_NOTICES.md)。
 
 ## Git 版本管理
 
-项目使用本地 Git 仓库，主分支为 `main`。初始功能基线标记为 `v1.1.1`，设置页面版本标记为 `v1.2.0`。源码、测试、示例、图标和构建脚本均纳入版本管理；虚拟环境、缓存、生成的程序、发布包和验证截图由 `.gitignore` 排除。
+项目仓库为 [YaoyangRen/file-compare](https://github.com/YaoyangRen/file-compare)，主分支为 `main`。初始功能基线标记为 `v1.1.1`，设置页面版本标记为 `v1.2.0`，首次公开发布版本为 `v1.2.1`。源码、测试、示例、图标和构建脚本均纳入版本管理；虚拟环境、缓存、生成的程序、发布包和验证截图由 `.gitignore` 排除。
 
 后续开发可从主分支创建功能分支，再按修改内容提交：
 

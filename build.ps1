@@ -8,5 +8,5 @@ if (-not $Name) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not read app version.' }
     $Name = "FileCompare-$appVersion"
 }
-& $buildPython -m PyInstaller --noconfirm --clean --windowed --onefile --name $Name --icon assets/app.ico --add-data 'assets;assets' main.py
+& $buildPython -m PyInstaller --noconfirm --clean --windowed --onefile --name $Name --icon assets/app.ico --add-data 'assets;assets' --add-data 'LICENSE;.' --add-data 'THIRD_PARTY_NOTICES.md;.' main.py
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
