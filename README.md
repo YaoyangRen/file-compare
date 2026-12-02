@@ -4,7 +4,7 @@ Windows 本地桌面工具，用于批量比较 TXT、代码和其他纯文本�
 
 ## 启动
 
-直接双击 `dist/FileCompare-1.1.1.exe`，不需要安装 Python。也可以双击项目根目录的 `start.bat`。便携包解压后运行包内的 `FileCompare.exe`。
+直接双击 `dist/FileCompare-1.2.0.exe`，不需要安装 Python。也可以双击项目根目录的 `start.bat`。便携包解压后运行包内的 `FileCompare.exe`。
 
 源码运行：
 
@@ -25,6 +25,18 @@ Windows 本地桌面工具，用于批量比较 TXT、代码和其他纯文本�
 7. 比较完成后可以导出 HTML 报告，使用浏览器查看。报告包含当次已读取的内容；未完成或失败的项目会明确标注。
 
 `examples/old` 与 `examples/new` 是可直接导入的示例文件夹。
+
+## 软件设置
+
+点击主界面右上角的“设置”，或按 `Ctrl+,` 打开。原有“匹配设置 / 预览”和“比较选项”按钮也会直接打开设置中的对应页面。
+
+- **文件匹配**：选择智能识别、末尾 N 个字符、开头 N 个字符或完整文件名；预览提取字段，调整扩展名限制、智能候选相似度、是否保留手动关系，以及添加文件后是否自动匹配。
+- **比较选项**：设置大小写、空白、空行的处理方式，以及新旧文件编码。应用后清除列表中的旧比较结果，请重新比较；已经打开的差异窗口继续使用各自的比较选项。
+- **外观与阅读**：浅色、深色或跟随系统；五种预设强调色和自选颜色；正文字号 8–24 磅；缩略图显示开关。页面提供主题效果预览。
+
+“应用”会立即保存并生效，“保存”还会关闭设置窗口。“取消”放弃尚未应用的修改；“恢复本页默认”只调整当前页，点击“应用”或“保存”后才生效。设置在下次启动时恢复。
+
+主题、字号和缩略图设置会更新到所有已打开的差异窗口。只调整外观时保留配对关系、比较结果和正文选区。差异窗口顶部的“缩略图”开关也会同步保存。
 
 ## 自动匹配规则
 
@@ -73,14 +85,15 @@ Windows 本地桌面工具，用于批量比较 TXT、代码和其他纯文本�
 .\.venv\Scripts\python.exe -m pip install pytest pyinstaller
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe tools/verify_gui.py
+.\.venv\Scripts\python.exe tools/verify_settings.py
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-产物为 `dist/FileCompare-1.1.1.exe`。使用 PySide6 / Qt，相关许可说明见 `THIRD_PARTY_NOTICES.md`。
+产物为 `dist/FileCompare-1.2.0.exe`。使用 PySide6 / Qt，相关许可说明见 `THIRD_PARTY_NOTICES.md`。
 
 ## Git 版本管理
 
-项目使用本地 Git 仓库，主分支为 `main`，当前功能基线标记为 `v1.1.1`。源码、测试、示例、图标和构建脚本均纳入版本管理；虚拟环境、缓存、生成的程序、发布包和验证截图由 `.gitignore` 排除。
+项目使用本地 Git 仓库，主分支为 `main`。初始功能基线标记为 `v1.1.1`，设置页面版本标记为 `v1.2.0`。源码、测试、示例、图标和构建脚本均纳入版本管理；虚拟环境、缓存、生成的程序、发布包和验证截图由 `.gitignore` 排除。
 
 后续开发可从主分支创建功能分支，再按修改内容提交：
 

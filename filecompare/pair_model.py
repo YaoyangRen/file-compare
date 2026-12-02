@@ -4,6 +4,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSortFilterProxyMod
 from PySide6.QtGui import QColor, QBrush
 
 from .domain import FileEntry, PairItem
+from .theme import colors
 
 
 def result_label(row: PairItem) -> str:
@@ -74,19 +75,20 @@ class PairModel(QAbstractTableModel):
                 return "\n".join([str(file.path)] + notes)
             return "\n".join(notes + [row.error or ("\n".join(f"{c.file.relative} · {c.reason}" for c in row.candidates) if row.candidates else result_label(row))])
         if role == Qt.ItemDataRole.ForegroundRole:
+            c = colors()
             if column == 5:
-                return QBrush(QColor("#245edb"))
+                return QBrush(QColor(c["accent_ink"]))
             if column == 3 and row.manual:
-                return QBrush(QColor("#245edb"))
+                return QBrush(QColor(c["accent_ink"]))
             if column == 4:
-                color = "#a13043" if row.error or not row.new else "#216a46" if not row.old else "#8b620e" if row.candidates or (row.result and row.result.different) else "#657187"
+                color = c["deleted_ink"] if row.error or not row.new else c["added_ink"] if not row.old else c["modified_ink"] if row.candidates or (row.result and row.result.different) else c["muted"]
                 return QBrush(QColor(color))
             if not file and column in (1, 2):
-                return QBrush(QColor("#8792a3"))
+                return QBrush(QColor(c["muted"]))
         if role == Qt.ItemDataRole.BackgroundRole:
             side = "old" if column == 1 else "new" if column == 2 else None
             if side and self.selected[side] == index.row():
-                return QBrush(QColor("#e8f0ff"))
+                return QBrush(QColor(colors()["accent_soft"]))
         if role == Qt.ItemDataRole.TextAlignmentRole and column in (0, 3, 5):
             return int(Qt.AlignmentFlag.AlignCenter)
         return None

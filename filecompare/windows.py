@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QSpinBox, QSplitter, QStyle, QToolButton, QVBoxLayout, QWidget
 
-from .dialogs import CandidateDialog, MatchSettingsDialog, OptionsDialog
+from .dialogs import CandidateDialog, OptionsDialog
 from .domain import CompareOptions, DiffLine, FileEntry, MatchOptions, PairItem
 from .matching import MATCH_MODES, describe_matching, infer_and_match, match_by_name_rule
 from .pair_model import DifferenceFilter, PairModel, result_label
 from .report import export_report
+from .preferences import SettingsSnapshot, load_appearance
+from .settings_dialog import SettingsDialog
+from .theme import theme_manager
 from .widgets import CodeEditor, PairTable
 from .workers import CompareWorker
 
@@ -49,6 +52,10 @@ class MainWindow(QMainWindow):
             self.match_options = MatchOptions()
         self.preserve_manual = self.settings.value("preserve_manual", True, type=bool)
         self.threshold = self.settings.value("threshold", 85, type=int)
+        self.threshold = max(50, min(99, self.threshold))
+        self.auto_match_import = self.settings.value("auto_match_import", True, type=bool)
+        self.appearance = load_appearance(self.settings)
+        theme_manager().apply(self.appearance)
         self.rules = []
         self.worker: CompareWorker | None = None
         self.closing = False
@@ -70,10 +77,13 @@ class MainWindow(QMainWindow):
         toolbar.addWidget(self.auto_button)
         toolbar.addStretch()
         self.options_button = button("比较选项", self.edit_options)
+        self.settings_button = button("设置", self.edit_settings)
+        self.settings_button.setToolTip("文件匹配、比较选项、主题与阅读设置（Ctrl+,）")
         self.export_button = button("导出报告", self.export)
         self.compare_button = button("开始比较", self.start_compare, True)
         self.compare_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MediaPlay))
         toolbar.addWidget(self.options_button)
+        toolbar.addWidget(self.settings_button)
         toolbar.addWidget(self.export_button)
         toolbar.addWidget(self.compare_button)
         layout.addLayout(toolbar)
@@ -174,6 +184,8 @@ class MainWindow(QMainWindow):
         self.model.selection_changed.connect(self.update_actions)
         QShortcut(QKeySequence.StandardKey.Undo, self, activated=self.model.undo)
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.start_compare)
+        QShortcut(QKeySequence("Ctrl+,"), self, activated=self.edit_settings)
+        theme_manager().changed.connect(self.refresh_colors)
         geometry = self.settings.value("main_geometry")
         if geometry:
             self.restoreGeometry(geometry)
@@ -231,7 +243,7 @@ class MainWindow(QMainWindow):
             for entry in entries:
                 rows.append(PairItem(old=entry if side == "old" else None, new=entry if side == "new" else None))
             self.model.set_rows(rows)
-            if any(r.old for r in rows) and any(r.new for r in rows):
+            if self.auto_match_import and any(r.old for r in rows) and any(r.new for r in rows):
                 self.auto_match(record=False)
             self.message.setText(f"已添加 {len(entries)} 个文件")
         elif not errors:
@@ -292,32 +304,71 @@ class MainWindow(QMainWindow):
         self.sync_match_controls()
         self.rule_label.setText(describe_matching(self.match_options) + " · 添加新旧文件后开始匹配。")
         self.auto_match()
+        self.save_preferences()
 
     def edit_matching(self):
-        if self.worker:
-            return
-        dialog = MatchSettingsDialog(self.rules, self.preserve_manual, self.threshold, self, matching=self.match_options, old_files=[r.old for r in self.model.rows if r.old], new_files=[r.new for r in self.model.rows if r.new])
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.preserve_manual = dialog.preserve.isChecked()
-            self.threshold = dialog.threshold.value()
-            self.match_options = dialog.matching_options()
-            self.sync_match_controls()
-            self.auto_match()
+        self.edit_settings(page="matching")
 
     def edit_options(self):
+        self.edit_settings(page="comparison")
+
+    def current_settings(self):
+        return SettingsSnapshot(self.match_options, self.options, self.appearance, self.preserve_manual, self.threshold, self.auto_match_import)
+
+    def edit_settings(self, checked=False, page="matching"):
         if self.worker:
             return
-        dialog = OptionsDialog(self.options, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.options() != self.options:
-            self.options = dialog.options()
+        dialog = SettingsDialog(self.current_settings(), self.rules, [r.old for r in self.model.rows if r.old], [r.new for r in self.model.rows if r.new], self, page)
+        dialog.applied.connect(self.apply_settings)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def apply_settings(self, snapshot: SettingsSnapshot):
+        if self.worker:
+            return
+        rematch = (snapshot.matching, snapshot.preserve_manual, snapshot.threshold) != (self.match_options, self.preserve_manual, self.threshold)
+        recompute = snapshot.comparison != self.options
+        old_appearance = self.appearance
+        self.match_options, self.options, self.appearance = snapshot.matching, snapshot.comparison, snapshot.appearance
+        self.preserve_manual, self.threshold = snapshot.preserve_manual, snapshot.threshold
+        self.auto_match_import = snapshot.auto_match_import
+        if rematch:
+            self.sync_match_controls()
+            self.rule_label.setText(describe_matching(self.match_options) + " · 添加新旧文件后开始匹配。")
+            self.auto_match()
+        if recompute:
             rows = [r.clone() for r in self.model.rows]
             for row in rows:
                 row.result, row.error = None, ""
-            for snapshot in self.model.history:
-                for row in snapshot:
+            for history_snapshot in self.model.history:
+                for row in history_snapshot:
                     row.result, row.error = None, ""
             self.model.set_rows(rows, record=False)
-            self.message.setText("比较选项已更新，请重新比较")
+        theme_manager().apply(self.appearance)
+        font_changed = self.appearance.font_size != old_appearance.font_size
+        minimap_changed = self.appearance.minimap_visible != old_appearance.minimap_visible
+        if font_changed or minimap_changed:
+            for window in self.windows:
+                window.apply_reading_options(self.appearance, font_changed, minimap_changed)
+        self.save_preferences()
+        self.message.setText("比较选项已更新，请重新比较" if recompute else "设置已保存")
+
+    def save_preferences(self):
+        for key, value in (("options", json.dumps(asdict(self.options))), ("match_options", json.dumps(asdict(self.match_options))), ("appearance", json.dumps(asdict(self.appearance))), ("threshold", self.threshold), ("preserve_manual", self.preserve_manual), ("auto_match_import", self.auto_match_import), ("minimap_visible", self.appearance.minimap_visible)):
+            self.settings.setValue(key, value)
+        self.settings.sync()
+
+    def refresh_colors(self):
+        if self.model.rows:
+            self.model.dataChanged.emit(self.model.index(0, 0), self.model.index(len(self.model.rows) - 1, 5), [Qt.ItemDataRole.ForegroundRole, Qt.ItemDataRole.BackgroundRole])
+        self.table.viewport().update()
+
+    def update_minimap_preference(self, visible):
+        self.appearance = replace(self.appearance, minimap_visible=visible)
+        theme_manager().apply(self.appearance)
+        for window in self.windows:
+            window.apply_reading_options(self.appearance, font_changed=False)
+        self.save_preferences()
 
     def table_click(self, index):
         index = self.proxy.mapToSource(index)
@@ -411,7 +462,7 @@ class MainWindow(QMainWindow):
         self.remove_button.setEnabled(bool(idle and active))
         self.undo_button.setEnabled(idle and bool(self.model.history))
         self.clear_button.setEnabled(idle and bool(self.model.rows))
-        for widget in (self.add_old, self.add_new, self.options_button, self.rule_button):
+        for widget in (self.add_old, self.add_new, self.options_button, self.rule_button, self.settings_button):
             widget.setEnabled(idle)
         self.match_mode.setEnabled(idle)
         self.match_count.setEnabled(idle and self.match_options.mode in ("prefix", "suffix"))
@@ -518,10 +569,7 @@ class MainWindow(QMainWindow):
         for window in list(self.windows):
             window.close()
         self.settings.setValue("main_geometry", self.saveGeometry())
-        self.settings.setValue("options", json.dumps(asdict(self.options)))
-        self.settings.setValue("match_options", json.dumps(asdict(self.match_options)))
-        self.settings.setValue("threshold", self.threshold)
-        self.settings.setValue("preserve_manual", self.preserve_manual)
+        self.save_preferences()
         super().closeEvent(event)
 
 
@@ -560,7 +608,7 @@ class DifferenceWindow(QMainWindow):
         self.only_changes.toggled.connect(self.display_result)
         toolbar.addWidget(self.only_changes)
         self.minimap_toggle = QCheckBox("缩略图")
-        self.minimap_toggle.setChecked(parent.settings.value("minimap_visible", True, type=bool) if parent and hasattr(parent, "settings") else True)
+        self.minimap_toggle.setChecked(parent.appearance.minimap_visible if parent and hasattr(parent, "appearance") else True)
         toolbar.addWidget(self.minimap_toggle)
         self.options_button = button("比较选项", self.edit_options)
         toolbar.addWidget(self.options_button)
@@ -592,6 +640,8 @@ class DifferenceWindow(QMainWindow):
             head_layout.addWidget(name)
             column.addWidget(heading)
             editor = CodeEditor(side)
+            if parent and hasattr(parent, "appearance"):
+                editor.set_font_size(parent.appearance.font_size)
             editor.set_minimap_visible(self.minimap_toggle.isChecked())
             self.editors[side] = editor
             column.addWidget(editor, 1)
@@ -624,8 +674,22 @@ class DifferenceWindow(QMainWindow):
         for editor in self.editors.values():
             editor.set_minimap_visible(visible)
         parent = self.parentWidget()
-        if parent and hasattr(parent, "settings"):
-            parent.settings.setValue("minimap_visible", visible)
+        if parent and hasattr(parent, "update_minimap_preference"):
+            parent.update_minimap_preference(visible)
+
+    def apply_reading_options(self, appearance, font_changed=True, minimap_changed=True):
+        self.syncing = True
+        if minimap_changed:
+            blocker = QSignalBlocker(self.minimap_toggle)
+            self.minimap_toggle.setChecked(appearance.minimap_visible)
+            del blocker
+        for editor in self.editors.values():
+            if font_changed:
+                editor.set_font_size(appearance.font_size)
+            if minimap_changed:
+                editor.set_minimap_visible(appearance.minimap_visible)
+        self.syncing = False
+        self.sync_scroll("new", self.editors["old"].verticalScrollBar().value())
 
     def load_pair(self, force=False):
         if self.worker:

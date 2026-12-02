@@ -7,13 +7,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget
 
+from .theme import colors
+
 
 class CodeMiniMap(QWidget):
     """Cached document miniature; scrolling only repaints the viewport overlay."""
 
     WIDTH = 86
-    BACKGROUNDS = {"modified": "#fff0c7", "added": "#ddf1e4", "deleted": "#fbe0e5"}
-    MARKERS = {"modified": "#d7a128", "added": "#459565", "deleted": "#cb6076"}
 
     def __init__(self, editor):
         super().__init__(editor)
@@ -63,20 +63,21 @@ class CodeMiniMap(QWidget):
         return QRectF(1., position * max(0., content_height - height), self.width() - 7., height)
 
     def _build_cache(self):
+        c = colors()
         ratio = self.devicePixelRatioF()
         image = QPixmap(max(1, math.ceil(self.width() * ratio)), max(1, math.ceil(self.height() * ratio)))
         image.setDevicePixelRatio(ratio)
-        image.fill(QColor("#f8f9fc"))
+        image.fill(QColor(c["miniature"]))
         painter = QPainter(image)
         painter.setClipRect(self.rect())
-        painter.setPen(QColor("#e4e9f1"))
+        painter.setPen(QColor(c["border"]))
         painter.drawLine(0, 0, 0, self.height())
         rows, pitch = self.editor.rows, self.row_pitch()
         # Draw contiguous change bands together, including a narrow overview rail.
         index = 0
         while index < len(rows):
             row = rows[index]
-            if row.kind not in self.MARKERS:
+            if row.kind not in ("modified", "added", "deleted"):
                 index += 1
                 continue
             side_has_text = (row.old if self.editor.side == "old" else row.new) is not None
@@ -84,14 +85,14 @@ class CodeMiniMap(QWidget):
             while end < len(rows) and rows[end].kind == row.kind and ((rows[end].old if self.editor.side == "old" else rows[end].new) is not None) == side_has_text:
                 end += 1
             top, height = index * pitch, max(2., (end - index) * pitch)
-            color = self.BACKGROUNDS[row.kind] if side_has_text else "#edf0f5"
+            color = c[row.kind] if side_has_text else c["empty"]
             painter.fillRect(QRectF(1., top, self.width() - 7., height), QColor(color))
-            painter.fillRect(QRectF(self.width() - 5., top, 3., height), QColor(self.MARKERS[row.kind]))
+            painter.fillRect(QRectF(self.width() - 5., top, 3., height), QColor(c[row.kind + "_ink"]))
             index = end
         font = QFont("Consolas")
         font.setPixelSize(3)
         painter.setFont(font)
-        painter.setPen(QColor("#8795aa"))
+        painter.setPen(QColor(c["miniature_text"]))
         for index, row in enumerate(rows):
             text = row.old if self.editor.side == "old" else row.new
             if not text:
@@ -119,8 +120,11 @@ class CodeMiniMap(QWidget):
         painter.drawPixmap(0, 0, self._cache)
         rectangle = self.viewport_rectangle()
         if not rectangle.isEmpty():
-            painter.fillRect(rectangle, QColor(73, 117, 190, 27))
-            painter.setPen(QPen(QColor(73, 117, 190, 125), 1))
+            overlay = QColor(colors()["accent_ink"])
+            overlay.setAlpha(27)
+            painter.fillRect(rectangle, overlay)
+            overlay.setAlpha(150)
+            painter.setPen(QPen(overlay, 1))
             painter.drawRect(rectangle.adjusted(.5, .5, -.5, -.5))
 
     def scroll_to_y(self, y: float):

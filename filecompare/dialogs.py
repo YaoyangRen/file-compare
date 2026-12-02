@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QTextBrowser, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QSpinBox, QTextBrowser, QVBoxLayout, QWidget
 
 from .domain import CompareOptions, MatchOptions
 from .matching import MATCH_MODES, describe_matching, selected_name_key
@@ -18,11 +18,9 @@ def buttons(dialog):
     return box
 
 
-class OptionsDialog(QDialog):
+class CompareOptionsPanel(QWidget):
     def __init__(self, options: CompareOptions, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("比较选项")
-        self.resize(420, 350)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("选项影响差异判断，正文始终显示原文。"))
         form = QFormLayout()
@@ -43,19 +41,37 @@ class OptionsDialog(QDialog):
         layout.addLayout(form)
         note = QLabel("编码、换行格式和文件末尾换行的变化会单独提示。")
         note.setWordWrap(True)
-        note.setStyleSheet("color:#68758a;")
+        note.setProperty("role", "muted")
         layout.addWidget(note)
-        layout.addWidget(buttons(self))
+        layout.addStretch()
 
     def options(self):
         return CompareOptions(**{k: v.isChecked() for k, v in self.checks.items()}, **{k: v.currentData() for k, v in self.encodings.items()})
 
+    def set_options(self, options: CompareOptions):
+        for key, check in self.checks.items():
+            check.setChecked(getattr(options, key))
+        for key, combo in self.encodings.items():
+            combo.setCurrentIndex(max(0, combo.findData(getattr(options, key))))
 
-class MatchSettingsDialog(QDialog):
+
+class OptionsDialog(QDialog):
+    def __init__(self, options: CompareOptions, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("比较选项")
+        self.resize(450, 360)
+        layout = QVBoxLayout(self)
+        self.panel = CompareOptionsPanel(options, self)
+        layout.addWidget(self.panel)
+        layout.addWidget(buttons(self))
+
+    def options(self):
+        return self.panel.options()
+
+
+class MatchSettingsPanel(QWidget):
     def __init__(self, rules, preserve: bool, threshold: int, parent=None, matching: MatchOptions = MatchOptions(), old_files=(), new_files=()):
         super().__init__(parent)
-        self.setWindowTitle("命名规则与匹配设置")
-        self.resize(700, 580)
         self.rules, self.old_files, self.new_files = rules, old_files, new_files
         layout = QVBoxLayout(self)
         form = QFormLayout()
@@ -78,6 +94,7 @@ class MatchSettingsDialog(QDialog):
         form.addRow(self.same_extension)
         layout.addLayout(form)
         self.browser = QTextBrowser()
+        self.browser.setMinimumHeight(160)
         layout.addWidget(self.browser, 1)
         self.preserve = QCheckBox("保留手动配对与手动解除；所选规则仅处理其余文件")
         self.preserve.setChecked(preserve)
@@ -92,11 +109,19 @@ class MatchSettingsDialog(QDialog):
         note = QLabel("同一匹配字段出现多份文件时，列为候选供手动配对。名称不足 N 个字符时保留未匹配。")
         note.setWordWrap(True)
         layout.addWidget(note)
-        layout.addWidget(buttons(self))
         self.mode.currentIndexChanged.connect(self.update_preview)
         self.character_count.valueChanged.connect(self.update_preview)
         self.exclude_extension.toggled.connect(self.update_preview)
         self.same_extension.toggled.connect(self.update_preview)
+        self.update_preview()
+
+    def set_options(self, matching: MatchOptions, preserve: bool, threshold: int):
+        self.mode.setCurrentIndex(self.mode.findData(matching.mode))
+        self.character_count.setValue(matching.character_count)
+        self.exclude_extension.setChecked(matching.exclude_extension)
+        self.same_extension.setChecked(matching.same_extension)
+        self.preserve.setChecked(preserve)
+        self.threshold.setValue(threshold)
         self.update_preview()
 
     def matching_options(self):
@@ -128,6 +153,22 @@ class MatchSettingsDialog(QDialog):
                     text.append("  添加文件后显示预览")
                 text.append("")
         self.browser.setPlainText("\n".join(text))
+
+
+class MatchSettingsDialog(QDialog):
+    def __init__(self, rules, preserve: bool, threshold: int, parent=None, matching: MatchOptions = MatchOptions(), old_files=(), new_files=()):
+        super().__init__(parent)
+        self.setWindowTitle("命名规则与匹配设置")
+        self.resize(700, 580)
+        layout = QVBoxLayout(self)
+        self.panel = MatchSettingsPanel(rules, preserve, threshold, self, matching, old_files, new_files)
+        layout.addWidget(self.panel)
+        layout.addWidget(buttons(self))
+        for name in ("mode", "character_count", "exclude_extension", "same_extension", "browser", "preserve", "threshold"):
+            setattr(self, name, getattr(self.panel, name))
+
+    def matching_options(self):
+        return self.panel.matching_options()
 
 
 class CandidateDialog(QDialog):

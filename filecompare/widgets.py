@@ -8,9 +8,10 @@ from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QPlainTex
 
 from .domain import DiffLine
 from .minimap import CodeMiniMap
+from .theme import colors, theme_manager
 
 MIME_PAIR = "application/x-local-file-compare-cell"
-COLORS = {"modified": "#fff6df", "added": "#ebf7ef", "deleted": "#fff0f1", "empty": "#f3f5f8", "context": "#f3f5f8"}
+ROW_COLORS = ("modified", "added", "deleted", "empty", "context")
 
 
 class FileDelegate(QStyledItemDelegate):
@@ -19,7 +20,7 @@ class FileDelegate(QStyledItemDelegate):
         if index.column() in (1, 2) and index.data(Qt.ItemDataRole.UserRole):
             painter.save()
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#8c98a9"))
+            painter.setBrush(QColor(colors()["line_number"]))
             x, y = option.rect.left() + 10, option.rect.center().y() - 4
             for dx in (0, 4):
                 for dy in (0, 4, 8):
@@ -59,7 +60,7 @@ class PairTable(QTableView):
         self.scroll_timer.timeout.connect(self._scroll_drag)
         self.empty = QLabel("先添加旧版和新版文件\n也可以将文件或文件夹拖入左右列表", self.viewport())
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty.setStyleSheet("color:#778398; background:transparent;")
+        self.empty.setProperty("role", "muted")
         self.empty.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         proxy.modelReset.connect(self.update_empty)
         proxy.rowsInserted.connect(self.update_empty)
@@ -97,7 +98,7 @@ class PairTable(QTableView):
                 column = 1 if index.column() <= 1 else 2
                 rect = self.visualRect(self.model().index(index.row(), column))
                 painter = QPainter(self.viewport())
-                painter.setPen(QPen(QColor("#245edb"), 2, Qt.PenStyle.DashLine))
+                painter.setPen(QPen(QColor(colors()["accent_ink"]), 2, Qt.PenStyle.DashLine))
                 painter.drawRect(rect.adjusted(1, 1, -2, -2))
 
     def startDrag(self, supported_actions):
@@ -216,8 +217,8 @@ class InlineHighlighter(QSyntaxHighlighter):
         row = self.editor.rows[index]
         spans = row.old_spans if self.editor.side == "old" else row.new_spans
         fmt = QTextCharFormat()
-        fmt.setBackground(QColor("#ffdf8d"))
-        fmt.setForeground(QColor("#473100"))
+        fmt.setBackground(QColor(colors()["inline"]))
+        fmt.setForeground(QColor(colors()["inline_ink"]))
         for start, end in spans:
             # Qt text positions count UTF-16 code units, including surrogate pairs.
             qt_start = len(text[:start].encode("utf-16-le")) // 2
@@ -240,13 +241,28 @@ class CodeEditor(QPlainTextEdit):
         self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
         self.setFont(QFont("Consolas", 11))
         self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
-        self.setStyleSheet("QPlainTextEdit { background:#ffffff; color:#263247; selection-background-color:#c9dcff; }")
         self.number_area = LineNumberArea(self)
         self.minimap = CodeMiniMap(self)
         self.blockCountChanged.connect(self.update_margin)
         self.updateRequest.connect(self.update_numbers)
         self.highlighter = InlineHighlighter(self)
+        theme_manager().changed.connect(self.apply_theme)
         self.update_margin()
+
+    def apply_theme(self):
+        self.refresh_highlights()
+        self.highlighter.rehighlight()
+        self.number_area.update()
+        self.minimap.invalidate()
+        self.viewport().update()
+
+    def set_font_size(self, size: int):
+        font = self.font()
+        font.setPointSize(size)
+        self.setFont(font)
+        self.setTabStopDistance(self.fontMetrics().horizontalAdvance(" ") * 4)
+        self.update_margin()
+        self.minimap.invalidate()
 
     def number_width(self):
         return 22 + self.fontMetrics().horizontalAdvance("9") * self._number_digits
@@ -282,7 +298,8 @@ class CodeEditor(QPlainTextEdit):
 
     def paint_numbers(self, event):
         painter = QPainter(self.number_area)
-        painter.fillRect(event.rect(), QColor("#f8f9fc"))
+        c = colors()
+        painter.fillRect(event.rect(), QColor(c["gutter"]))
         painter.setFont(self.font())
         block = self.firstVisibleBlock()
         number = block.blockNumber()
@@ -295,8 +312,8 @@ class CodeEditor(QPlainTextEdit):
                 original = row.old_number if self.side == "old" else row.new_number
                 text = row.old if self.side == "old" else row.new
                 if row.hunk is not None and row.hunk == self.current_hunk:
-                    painter.fillRect(0, top, 3, height, QColor("#245edb"))
-                color = "#9b3546" if row.kind == "deleted" else "#246d48" if row.kind == "added" else "#8b6109" if row.kind == "modified" else "#8290a5"
+                    painter.fillRect(0, top, 3, height, QColor(c["accent_ink"]))
+                color = c[row.kind + "_ink"] if row.kind in ("deleted", "added", "modified") else c["line_number"]
                 painter.setPen(QColor(color))
                 label = str(original) if original is not None else "—" if text is None else ""
                 painter.drawText(0, top, self.number_width() - 8, height, Qt.AlignmentFlag.AlignRight, label)
@@ -311,16 +328,25 @@ class CodeEditor(QPlainTextEdit):
         self.current_hunk = current_hunk
         texts = [r.old if self.side == "old" else r.new for r in rows]
         self.setPlainText("\n".join(t if t is not None else "" for t in texts))
+        self.refresh_highlights()
+        self.highlighter.rehighlight()
+        self.update_margin()
+        self.number_area.update()
+        self.minimap.invalidate()
+
+    def refresh_highlights(self):
+        rows = self.rows
+        c = colors()
         selections = []
         for index, row in enumerate(rows):
             text = row.old if self.side == "old" else row.new
             kind = "empty" if text is None else row.kind
-            if kind not in COLORS:
+            if kind not in ROW_COLORS:
                 continue
             selection = QTextEdit.ExtraSelection()
             selection.cursor = QTextCursor(self.document().findBlockByNumber(index))
             selection.cursor.clearSelection()
-            selection.format.setBackground(QColor(COLORS[kind]))
+            selection.format.setBackground(QColor(c[kind]))
             selection.format.setProperty(QTextFormat.Property.FullWidthSelection, True)
             selections.append(selection)
         # Draw character selections after full-row selections so their stronger
@@ -338,14 +364,10 @@ class CodeEditor(QPlainTextEdit):
                 end16 = len(text[:end].encode("utf-16-le")) // 2
                 selection.cursor.setPosition(block.position() + start16)
                 selection.cursor.setPosition(block.position() + end16, QTextCursor.MoveMode.KeepAnchor)
-                selection.format.setBackground(QColor("#ffcf69"))
-                selection.format.setForeground(QColor("#473100"))
+                selection.format.setBackground(QColor(c["inline"]))
+                selection.format.setForeground(QColor(c["inline_ink"]))
                 selections.append(selection)
         self.setExtraSelections(selections)
-        self.highlighter.rehighlight()
-        self.update_margin()
-        self.number_area.update()
-        self.minimap.invalidate()
 
     def jump(self, hunk: int):
         self.current_hunk = hunk
