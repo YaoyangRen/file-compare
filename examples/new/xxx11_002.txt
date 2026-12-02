@@ -1,0 +1,3 @@
+# 通道设置
+channel = 2
+enabled = true

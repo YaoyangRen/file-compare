@@ -1,0 +1,15 @@
+# 设备运行参数
+name = controller
+
+[connection]
+host = 192.168.1.12
+timeout = 30
+retry = 3
+
+[logging]
+level = DEBUG
+
+[output]
+format = txt
+encoding = utf-8
+save_history = true

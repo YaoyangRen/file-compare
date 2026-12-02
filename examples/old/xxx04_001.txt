@@ -1,0 +1,14 @@
+# 设备运行参数
+name = controller
+
+[connection]
+host = 192.168.1.10
+timeout = 10
+retry = 3
+
+[logging]
+level = INFO
+legacy_mode = true
+
+[output]
+format = txt

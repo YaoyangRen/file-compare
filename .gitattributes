@@ -1,0 +1,13 @@
+* text=auto
+.gitattributes text eol=lf
+.gitignore text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+requirements.txt text eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.ico binary
+
+# Preserve example encodings and line endings used by the comparison demo.
+examples/** -text

@@ -1,0 +1,10 @@
+[project]
+name = "local-file-compare"
+version = "1.1.1"
+description = "批量文本与代码文件比较工具"
+requires-python = ">=3.11"
+dependencies = ["PySide6-Essentials==6.8.3"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
