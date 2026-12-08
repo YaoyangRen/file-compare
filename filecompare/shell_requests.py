@@ -154,7 +154,7 @@ class ShellRequestController(QObject):
             if action == "old":
                 self.old_paths = list(dict.fromkeys(self.old_paths + paths))
                 self.window.add_paths("old", paths)
-                self.window.message.setText("已选旧版；右键新版文件，选择“文件比较 → 作为新版比较”。")
+                self.window.message.setText("已选旧版；鼠标右键点击新版文件，选择“文件比较：作为新版比较”。")
             elif action == "open" and len(paths) == 2 and all(Path(path).is_file() for path in paths):
                 self.open_pair(*paths)
             elif action == "open":

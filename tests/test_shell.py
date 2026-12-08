@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from filecompare.settings_dialog import IntegrationPanel
-from filecompare.shell_integration import ExplorerIntegration, SHORTCUT, command_for
+from filecompare.shell_integration import ExplorerIntegration, MENU_ACTIONS, SHORTCUT, command_for
 from filecompare.shell_requests import InstanceBroker, LaunchRequest, ShellRequestController, parse_launch_request
 from filecompare.windows import MainWindow
 
@@ -115,6 +115,17 @@ def test_sendto_two_files_opens_explicit_pair_across_extensions(window, app, tmp
     assert window.windows[-1].result.different
 
 
+def test_direct_menu_combines_two_per_file_invocations(window, app, tmp_path):
+    old, new = files(tmp_path)
+    controller = ShellRequestController(window)
+    controller.receive(LaunchRequest("open", (str(old),)))
+    controller.receive(LaunchRequest("open", (str(new),)))
+    wait_for(app, lambda: bool(window.windows) and window.windows[-1].worker is None)
+    assert len(window.windows) == 1
+    pair = next(row for row in window.model.rows if row.old and row.new)
+    assert pair.old.path == old and pair.new.path == new and pair.manual
+
+
 def test_separate_context_menu_actions_reuse_pairing(window, app, tmp_path):
     old, new = files(tmp_path)
     controller = ShellRequestController(window)
@@ -198,17 +209,48 @@ def test_registration_uses_fixed_copy_and_uninstall_only_removes_own_items(integ
         source.unlink()
         assert integration.status().installed
         for kind in ("*", "Directory"):
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, integration.key_path(kind) + r"\shell\new\command") as key:
-                command = winreg.QueryValueEx(key, "")[0]
-                assert command == command_for(target, "new") and command.endswith('"%1"')
+            for action, label in MENU_ACTIONS.items():
+                path = integration.key_path(kind, action)
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                    assert winreg.QueryValueEx(key, "MUIVerb")[0] == label
+                    assert winreg.QueryValueEx(key, "MultiSelectModel")[0] == "Player"
+                    with pytest.raises(FileNotFoundError):
+                        winreg.QueryValueEx(key, "SubCommands")
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path + r"\command") as key:
+                    command = winreg.QueryValueEx(key, "")[0]
+                    assert command == command_for(target, action) and command.endswith('"%1"')
         assert (integration.sendto_dir / SHORTCUT).is_file()
         integration.uninstall()
         integration.uninstall()
-        assert not integration.status().installed
+        assert not integration.status().present
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, sentinel) as key:
             assert winreg.QueryValueEx(key, "")[0] == "keep"
     finally:
         winreg.DeleteKey(winreg.HKEY_CURRENT_USER, sentinel)
+
+
+def test_upgrade_replaces_legacy_cascade_and_detects_partial_removal(integration, tmp_path):
+    import winreg
+    source = tmp_path / "app.exe"
+    source.write_bytes(b"upgrade executable fixture")
+    for kind in ("*", "Directory"):
+        integration.write_key(integration.key_path(kind), {"MUIVerb": "文件比较", "SubCommands": "", "ApplicationPath": str(source)})
+        integration.write_key(integration.key_path(kind) + r"\shell\old\command", {"": command_for(source, "old")})
+    assert integration.status().present and not integration.status().installed
+    target = integration.install(source)
+    assert integration.status().installed
+    for kind in ("*", "Directory"):
+        with pytest.raises(FileNotFoundError):
+            winreg.OpenKey(winreg.HKEY_CURRENT_USER, integration.key_path(kind))
+    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, integration.key_path("*", "open") + r"\command")
+    assert integration.status().present and not integration.status().installed
+    assert integration.install(source) == target and integration.status().installed
+
+
+def test_removal_rejects_similarly_named_unowned_verbs(integration):
+    for name in ("OtherApplication", "LocalTools.FileCompareExtra", "LocalTools.FileCompare.oldExtra"):
+        with pytest.raises(ValueError):
+            integration.remove_own_key(integration.classes_root + "\\*\\shell\\" + name)
 
 
 def test_system_integration_page_buttons_register_and_remove(app, integration, tmp_path, monkeypatch):

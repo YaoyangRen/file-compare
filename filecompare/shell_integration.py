@@ -18,6 +18,12 @@ if sys.platform == "win32":
 
 VERB = "LocalTools.FileCompare"
 KINDS = ("*", "Directory")
+MENU_ACTIONS = {
+    "old": "文件比较：选为旧版",
+    "new": "文件比较：作为新版比较",
+    "open": "文件比较：比较选中文件",
+}
+OWN_VERBS = (VERB, *(VERB + "." + action for action in MENU_ACTIONS))
 SHORTCUT = "LocalTools 文件比较.lnk"
 
 
@@ -36,7 +42,7 @@ def application_executable() -> Path:
 
 
 def command_for(executable: Path, action: str) -> str:
-    if action not in ("old", "new"):
+    if action not in MENU_ACTIONS:
         raise ValueError("未知的右键菜单操作")
     return f'"{executable}" --shell-{action} "%1"'
 
@@ -47,10 +53,12 @@ class ExplorerIntegration:
         self.install_dir = install_dir or Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "LocalTools/FileCompare"
         self.sendto_dir = sendto_dir or Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")) / "Microsoft/Windows/SendTo"
 
-    def key_path(self, kind):
+    def key_path(self, kind, action=None):
         if kind not in KINDS:
             raise ValueError("未知的文件类型")
-        return self.classes_root + "\\" + kind + "\\shell\\" + VERB
+        if action is not None and action not in MENU_ACTIONS:
+            raise ValueError("未知的右键菜单操作")
+        return self.classes_root + "\\" + kind + "\\shell\\" + VERB + ("." + action if action else "")
 
     def status(self) -> IntegrationStatus:
         if sys.platform != "win32":
@@ -58,19 +66,29 @@ class ExplorerIntegration:
         executable, complete = "", True
         present = (self.sendto_dir / SHORTCUT).is_file()
         for kind in KINDS:
+            # Older releases used a cascading menu; offer an update for those.
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key_path(kind)) as key:
                     present = True
-                    target = winreg.QueryValueEx(key, "ApplicationPath")[0]
-                if executable and target != executable:
-                    complete = False
-                executable = target
-                for action in ("old", "new"):
-                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key_path(kind) + "\\shell\\" + action + "\\command") as key:
+                    executable = winreg.QueryValueEx(key, "ApplicationPath")[0]
+                complete = False
+            except FileNotFoundError:
+                pass
+            for action, label in MENU_ACTIONS.items():
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key_path(kind, action)) as key:
+                        present = True
+                        target = winreg.QueryValueEx(key, "ApplicationPath")[0]
+                        if winreg.QueryValueEx(key, "MUIVerb")[0] != label or winreg.QueryValueEx(key, "MultiSelectModel")[0] != "Player":
+                            complete = False
+                    if executable and target != executable:
+                        complete = False
+                    executable = target
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, self.key_path(kind, action) + "\\command") as key:
                         if winreg.QueryValueEx(key, "")[0] != command_for(Path(target), action):
                             complete = False
-            except FileNotFoundError:
-                complete = False
+                except FileNotFoundError:
+                    complete = False
         installed = complete and bool(executable) and Path(executable).is_file() and (self.sendto_dir / SHORTCUT).is_file()
         return IntegrationStatus(installed, executable, present=present)
 
@@ -91,10 +109,10 @@ class ExplorerIntegration:
         self.sendto_dir.mkdir(parents=True, exist_ok=True)
         self.create_shortcut(target)
         for kind in KINDS:
-            self.write_key(self.key_path(kind), {"MUIVerb": "文件比较", "SubCommands": "", "Icon": f'"{target}",0', "ApplicationPath": str(target)})
-            for action, label in (("old", "选为旧版"), ("new", "作为新版比较")):
-                path = self.key_path(kind) + "\\shell\\" + action
-                self.write_key(path, {"MUIVerb": label, "Icon": f'"{target}",0', "MultiSelectModel": "Player"})
+            self.remove_own_key(self.key_path(kind))
+            for action, label in MENU_ACTIONS.items():
+                path = self.key_path(kind, action)
+                self.write_key(path, {"MUIVerb": label, "Icon": f'"{target}",0', "MultiSelectModel": "Player", "ApplicationPath": str(target)})
                 self.write_key(path + "\\command", {"": command_for(target, action)})
         self.notify_shell()
         return target
@@ -131,13 +149,15 @@ $shortcutItem.Save()
             return
         for kind in KINDS:
             self.remove_own_key(self.key_path(kind))
+            for action in MENU_ACTIONS:
+                self.remove_own_key(self.key_path(kind, action))
         (self.sendto_dir / SHORTCUT).unlink(missing_ok=True)
         self.notify_shell()
 
     @classmethod
     def remove_own_key(cls, path):
         # Only this application's verb tree can be removed by this helper.
-        if VERB.casefold() not in [part.casefold() for part in path.split("\\")]:
+        if not {verb.casefold() for verb in OWN_VERBS}.intersection(part.casefold() for part in path.split("\\")):
             raise ValueError("拒绝移除其他程序的菜单")
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_READ | winreg.KEY_WRITE) as key:

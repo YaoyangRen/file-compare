@@ -18,10 +18,10 @@ class IntegrationPanel(QWidget):
         title = QLabel("Windows 右键菜单")
         title.setStyleSheet("font-size:15px; font-weight:600;")
         layout.addWidget(title)
-        note = QLabel("右键文件或文件夹，在“文件比较”中选择“选为旧版”，再右键对应的新版，选择“作为新版比较”。")
+        note = QLabel("鼠标右键点击旧版文件或文件夹，选择“文件比较：选为旧版”；再右键对应的新版，选择“文件比较：作为新版比较”。")
         note.setWordWrap(True)
         layout.addWidget(note)
-        sendto = QLabel("一次选中两个文件：右键 → 发送到 → LocalTools 文件比较，会直接打开差异窗口。选择更多文件时加入旧版列表。")
+        sendto = QLabel("一次选中两个文件：鼠标右键 → 文件比较：比较选中文件，直接打开差异窗口。选择更多文件时加入旧版列表。也支持“发送到 → LocalTools 文件比较”。")
         sendto.setWordWrap(True)
         layout.addWidget(sendto)
         windows11 = QLabel("Windows 11 可在“显示更多选项”中找到这些入口。")
@@ -59,7 +59,7 @@ class IntegrationPanel(QWidget):
         except OSError as error:
             self.status_label.setText(f"暂时无法读取菜单状态：{error}")
             return
-        self.status_label.setText("状态：已添加" if status.installed else "状态：尚未添加" if status.available else "当前系统不支持 Windows 右键菜单")
+        self.status_label.setText("状态：已添加" if status.installed else "状态：需要更新，请点击下方按钮" if status.present else "状态：尚未添加" if status.available else "当前系统不支持 Windows 右键菜单")
         self.location_label.setText("程序位置：" + status.executable if status.executable else "")
         self.install_button.setEnabled(status.available)
         self.remove_button.setEnabled(status.available and status.present)
