@@ -2,11 +2,82 @@ from __future__ import annotations
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox, QTabWidget, QTextBrowser, QVBoxLayout, QWidget
 
 from .dialogs import CompareOptionsPanel, MatchSettingsPanel
 from .preferences import AppearanceOptions, SettingsSnapshot
 from .theme import theme_colors
+from .shell_integration import ExplorerIntegration
+
+
+class IntegrationPanel(QWidget):
+    def __init__(self, parent=None, integration=None):
+        super().__init__(parent)
+        self.integration = integration or ExplorerIntegration()
+        layout = QVBoxLayout(self)
+        title = QLabel("Windows 右键菜单")
+        title.setStyleSheet("font-size:15px; font-weight:600;")
+        layout.addWidget(title)
+        note = QLabel("右键文件或文件夹，在“文件比较”中选择“选为旧版”，再右键对应的新版，选择“作为新版比较”。")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        sendto = QLabel("一次选中两个文件：右键 → 发送到 → LocalTools 文件比较，会直接打开差异窗口。选择更多文件时加入旧版列表。")
+        sendto.setWordWrap(True)
+        layout.addWidget(sendto)
+        windows11 = QLabel("Windows 11 可在“显示更多选项”中找到这些入口。")
+        windows11.setWordWrap(True)
+        windows11.setProperty("role", "muted")
+        layout.addWidget(windows11)
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        self.status_label.setContentsMargins(0, 18, 0, 0)
+        layout.addWidget(self.status_label)
+        self.location_label = QLabel()
+        self.location_label.setWordWrap(True)
+        self.location_label.setProperty("role", "muted")
+        layout.addWidget(self.location_label)
+        actions = QHBoxLayout()
+        self.install_button = QPushButton("添加 / 更新右键菜单")
+        self.install_button.setObjectName("primary")
+        self.install_button.clicked.connect(self.install)
+        self.remove_button = QPushButton("移除右键菜单")
+        self.remove_button.clicked.connect(self.uninstall)
+        actions.addWidget(self.install_button)
+        actions.addWidget(self.remove_button)
+        actions.addStretch()
+        layout.addLayout(actions)
+        hint = QLabel("仅对当前 Windows 用户生效，不需要管理员权限。程序会保存在本机固定位置，移动下载文件后右键入口仍可使用。此页的添加和移除操作立即生效。")
+        hint.setWordWrap(True)
+        hint.setProperty("role", "muted")
+        layout.addWidget(hint)
+        layout.addStretch()
+        self.refresh()
+
+    def refresh(self):
+        try:
+            status = self.integration.status()
+        except OSError as error:
+            self.status_label.setText(f"暂时无法读取菜单状态：{error}")
+            return
+        self.status_label.setText("状态：已添加" if status.installed else "状态：尚未添加" if status.available else "当前系统不支持 Windows 右键菜单")
+        self.location_label.setText("程序位置：" + status.executable if status.executable else "")
+        self.install_button.setEnabled(status.available)
+        self.remove_button.setEnabled(status.available and status.present)
+
+    def install(self):
+        self.install_button.setEnabled(False)
+        try:
+            self.integration.install()
+        except (OSError, TimeoutError) as error:
+            QMessageBox.warning(self, "未能添加右键菜单", str(error))
+        self.refresh()
+
+    def uninstall(self):
+        try:
+            self.integration.uninstall()
+        except OSError as error:
+            QMessageBox.warning(self, "未能移除右键菜单", str(error))
+        self.refresh()
 
 
 class AppearancePanel(QWidget):
@@ -129,17 +200,20 @@ class SettingsDialog(QDialog):
         comparison_note.setProperty("role", "muted")
         self.comparison.layout().insertWidget(0, comparison_note)
         self.appearance = AppearancePanel(snapshot.appearance)
+        self.integration = IntegrationPanel()
         self.pages = {}
-        for key, label, widget in (("matching", "文件匹配", self.matching), ("comparison", "比较选项", self.comparison), ("appearance", "外观与阅读", self.appearance)):
+        for key, label, widget in (("matching", "文件匹配", self.matching), ("comparison", "比较选项", self.comparison), ("appearance", "外观与阅读", self.appearance), ("integration", "系统集成", self.integration)):
             area = QScrollArea()
             area.setWidgetResizable(True)
             area.setFrameShape(QScrollArea.Shape.NoFrame)
             area.setWidget(widget)
             self.pages[key] = self.tabs.addTab(area, label)
         self.tabs.setCurrentIndex(self.pages.get(page, 0))
+        self.tabs.currentChanged.connect(lambda index: self.reset_button.setEnabled(index != self.pages["integration"]))
         layout.addWidget(self.tabs, 1)
         footer = QHBoxLayout()
         self.reset_button = QPushButton("恢复本页默认")
+        self.reset_button.setEnabled(self.tabs.currentIndex() != self.pages["integration"])
         self.reset_button.clicked.connect(self.reset_page)
         footer.addWidget(self.reset_button)
         footer.addStretch()
@@ -165,7 +239,7 @@ class SettingsDialog(QDialog):
             self.auto_match_import.setChecked(defaults.auto_match_import)
         elif current == self.pages["comparison"]:
             self.comparison.set_options(defaults.comparison)
-        else:
+        elif current == self.pages["appearance"]:
             self.appearance.set_options(defaults.appearance)
 
     def apply(self):

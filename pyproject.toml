@@ -1,6 +1,6 @@
 [project]
 name = "local-file-compare"
-version = "1.2.1"
+version = "1.3.0"
 description = "批量文本与代码文件比较工具"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
